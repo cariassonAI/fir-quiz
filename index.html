@@ -1337,6 +1337,24 @@
             color: #e5e7eb;
             border-color: var(--border-color);
         }
+
+        .btn-retry {
+            background-color: #e37400;
+            color: #ffffff;
+        }
+
+        .btn-retry:hover:not(:disabled) {
+            background-color: #c26401;
+        }
+
+        [data-theme="dark"] .btn-retry {
+            background-color: #f9ab00;
+            color: #1f1600;
+        }
+
+        [data-theme="dark"] .btn-retry:hover:not(:disabled) {
+            background-color: #fdd663;
+        }
     </style>
 </head>
 <body>
@@ -1468,8 +1486,9 @@
                 <div id="topic-breakdown" class="topic-breakdown"></div>
 
                 <div class="score-actions">
+                    <button id="btn-redo-wrong" class="btn btn-retry" style="display: none;" onclick="startRedoWrongSession()">&#128257; Redo Wrong Questions</button>
                     <button id="btn-jump-review" class="btn btn-secondary" onclick="scrollToReview()">Jump to Answer Review &darr;</button>
-                    <button class="btn btn-primary" onclick="restartCurrentSession()">New Attempt (Same Settings)</button>
+                    <button class="btn btn-primary" onclick="startSession()">New Attempt (Same Settings)</button>
                     <button class="btn btn-secondary" onclick="returnToSetup()">Change Mode / Topics</button>
                 </div>
             </div>
@@ -1569,6 +1588,8 @@
         let currentIdx = 0;
         let answers = {}; // idx -> { selectedText, isCorrect }
         let testGraded = false;
+        let isRetryRound = false;
+        let retryRoundNum = 0;
         let reviewFilter = 'all';
 
         // History Screen State
@@ -1720,6 +1741,8 @@
             currentIdx = 0;
             answers = {};
             testGraded = false;
+            isRetryRound = false;
+            retryRoundNum = 0;
 
             const badge = document.getElementById('active-mode-badge');
             badge.className = `mode-badge ${selectedMode}`;
@@ -1743,7 +1766,46 @@
             if (selectedMode !== 'cram' && Object.keys(answers).length > 0 && !testGraded) {
                 if (!confirm('Reshuffle and start a fresh attempt with the same settings?')) return;
             }
-            startSession();
+            if (isRetryRound) {
+                sessionQuestions = shuffle(sessionQuestions).map(q => ({
+                    ...q,
+                    shuffledOptions: shuffle(q.options)
+                }));
+                currentIdx = 0;
+                answers = {};
+                testGraded = false;
+                renderQuestion();
+            } else {
+                startSession();
+            }
+        }
+
+        function startRedoWrongSession() {
+            const wrongQs = sessionQuestions.filter((q, idx) => !answers[idx] || !answers[idx].isCorrect);
+            if (wrongQs.length === 0) return;
+
+            isRetryRound = true;
+            retryRoundNum++;
+
+            sessionQuestions = shuffle(wrongQs).map(q => ({
+                ...q,
+                shuffledOptions: shuffle(q.options)
+            }));
+
+            currentIdx = 0;
+            answers = {};
+            testGraded = false;
+
+            const badge = document.getElementById('active-mode-badge');
+            badge.className = 'mode-badge classic';
+            badge.innerText = `Classic Mode • Retry #${retryRoundNum}`;
+
+            document.getElementById('btn-toggle-nav').style.display = 'none';
+            document.getElementById('btn-grade-top').style.display = 'none';
+            document.getElementById('navigator-card').style.display = 'none';
+
+            showOnlyScreen('quiz-screen');
+            renderQuestion();
         }
 
         function returnToSetup() {
@@ -1966,6 +2028,7 @@
             pctEl.innerText = 'All correct answers reviewed';
             document.getElementById('score-stat-chips').innerHTML = '';
             document.getElementById('topic-breakdown').innerHTML = '';
+            document.getElementById('btn-redo-wrong').style.display = 'none';
             document.getElementById('btn-jump-review').style.display = 'none';
             document.getElementById('review-section').style.display = 'none';
         }
@@ -1996,7 +2059,22 @@
 
             const pct = Math.round((correct / total) * 100);
 
-            document.getElementById('score-heading').innerText = selectedMode === 'test' ? 'Test Graded!' : 'Quiz Complete!';
+            const wrongTotal = incorrect + unanswered;
+            const redoBtn = document.getElementById('btn-redo-wrong');
+            if (selectedMode === 'classic' && wrongTotal > 0) {
+                redoBtn.style.display = 'inline-flex';
+                redoBtn.innerHTML = `&#128257; Redo Wrong Questions (${wrongTotal})`;
+            } else {
+                redoBtn.style.display = 'none';
+            }
+
+            if (selectedMode === 'classic' && isRetryRound && wrongTotal === 0) {
+                document.getElementById('score-heading').innerText = 'All Missed Questions Mastered!';
+            } else if (selectedMode === 'classic' && isRetryRound) {
+                document.getElementById('score-heading').innerText = `Retry Round #${retryRoundNum} Complete`;
+            } else {
+                document.getElementById('score-heading').innerText = selectedMode === 'test' ? 'Test Graded!' : 'Quiz Complete!';
+            }
             document.getElementById('score-subtext').innerText = 'Your score on this run:';
             document.getElementById('final-score').innerText = `${correct}/${total}`;
 
