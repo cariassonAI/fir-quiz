@@ -1725,15 +1725,38 @@
             });
         }
 
+        // Balanced Selection: prioritize least-attempted questions so every question is seen evenly
+        function selectBalancedQuestions(pool, limit) {
+            const dbCache = {};
+            const getAttempts = (q) => {
+                if (!(q.legacyKey in dbCache)) {
+                    try {
+                        dbCache[q.legacyKey] = JSON.parse(localStorage.getItem(q.legacyKey)) || {};
+                    } catch (e) {
+                        dbCache[q.legacyKey] = {};
+                    }
+                }
+                const list = dbCache[q.legacyKey][q.number];
+                return Array.isArray(list) ? list.length : 0;
+            };
+
+            // Shuffle first so ties within the same attempt count are completely random
+            const randomized = shuffle(pool);
+            randomized.sort((a, b) => getAttempts(a) - getAttempts(b));
+
+            // Take the least-seen questions, then shuffle the final set so session order feels random
+            return shuffle(randomized.slice(0, limit));
+        }
+
         // Start Session
         function startSession() {
             const pool = getFilteredPool();
             if (pool.length === 0) return;
 
-            const shuffledPool = shuffle(pool);
-            const limit = selectedCount === 'all' ? shuffledPool.length : Math.min(parseInt(selectedCount, 10), shuffledPool.length);
+            const limit = selectedCount === 'all' ? pool.length : Math.min(parseInt(selectedCount, 10), pool.length);
+            const chosenPool = selectBalancedQuestions(pool, limit);
 
-            sessionQuestions = shuffledPool.slice(0, limit).map(q => ({
+            sessionQuestions = chosenPool.map(q => ({
                 ...q,
                 shuffledOptions: shuffle(q.options)
             }));
